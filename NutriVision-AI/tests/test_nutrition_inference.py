@@ -52,10 +52,24 @@ class NutritionTests(unittest.TestCase):
         service.target_std = torch.tensor([2., 0.5, 1., 1., 1., 1.])
         targets = torch.tensor([[408., 254., 1., 2., 3., 4.]])
         service.nutrition_model = Mock(return_value=(targets.log1p() - service.target_mean) / service.target_std)
-        result = service.predict(Image.new("RGB", (32, 32)))
+        with patch("backend.ai_service.ENABLE_CALORIE_CALIBRATION", False):
+            result = service.predict(Image.new("RGB", (32, 32)))
         torch.testing.assert_close(service.nutrition_model.call_args.args[0], torch.full((1, 768), 2.))
         self.assertEqual(result["estimated_calories"], 408.)
         self.assertEqual(result["estimated_portion_mass_g"], 254.)
+
+        service.food_model.forward_head.side_effect = [torch.full((1, 768), 7.), torch.tensor([[5., 2., 1.]])]
+        with patch("backend.ai_service.ENABLE_CALORIE_CALIBRATION", True):
+            calibrated = service.predict(Image.new("RGB", (32, 32)))
+        self.assertEqual(calibrated["estimated_calories"], 433.0)
+        self.assertEqual(calibrated["estimated_portion_mass_g"], 254.)
+        self.assertEqual(calibrated["suggested_food"], result["suggested_food"])
+
+    def test_calibration_reference_values(self):
+        from backend.ai_service import calibrate_calories
+        self.assertAlmostEqual(calibrate_calories(250.0), 266.0607956357695)
+        self.assertAlmostEqual(calibrate_calories(510.0), 540.736759324504)
+        self.assertAlmostEqual(calibrate_calories(782.0), 828.0900751834877)
 
     def test_predict_route_skips_nutrition_when_v2_rejects_image(self):
         image = io.BytesIO()
