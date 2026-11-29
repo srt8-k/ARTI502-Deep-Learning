@@ -17,6 +17,21 @@ from .food_choice import food_choice
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 MODEL_DIR = Path(os.environ.get("NUTRIVISION_MODEL_DIR", PROJECT_ROOT / "models"))
 ENABLE_OPEN_VOCAB = os.environ.get("NUTRIVISION_OPEN_VOCAB", "1") == "1"
+# Optional: retain the original release behavior unless explicitly enabled.
+ENABLE_CALORIE_CALIBRATION = os.environ.get("NUTRIVISION_CALORIE_CALIBRATION", "0") == "1"
+
+
+def calibrate_calories(kcal: float) -> float:
+    """Monotone piecewise-linear mapping fitted on the original validation split.
+
+    Coefficients: candidate_calibration.json (kcal), 2026-11-29.
+    Historical 507-dish test MAE: 64.99 -> 62.95 kcal; not a new external test.
+    This mapping applies only to the released direct-calorie MLP.
+    """
+    knot = 250.0
+    return max(0.0, 2.909096485352233
+               + 1.052606796601669 * min(kcal, knot)
+               + 1.0564460141874403 * max(kcal - knot, 0.0))
 
 EXTRA_DISHES = [
     "Saudi Arabian chicken kabsa with spiced rice",
@@ -75,6 +90,9 @@ class NutriVisionService:
         nutrition_ckpt = torch.load(
             nutrition_path, map_location="cpu", weights_only=True
         )
+
+        if ENABLE_CALORIE_CALIBRATION and nutrition_ckpt.get("method") != "Direct":
+            raise ValueError("Calorie calibration requires the released Direct MLP checkpoint.")
 
         self.classes = list(food_ckpt["class_names"])
         if len(self.classes) != 101:
@@ -189,6 +207,8 @@ class NutriVisionService:
                 nutrition_output * self.target_std + self.target_mean
             )
             calories = torch.expm1(restored[:, 0].clamp(0, 9)).clamp_min(0).item()
+            if ENABLE_CALORIE_CALIBRATION:
+                calories = calibrate_calories(calories)
             # Target index 1 = total_mass_g, trained on Nutrition5k.
             portion_mass = torch.expm1(restored[:, 1].clamp(0, 9)).clamp_min(0).item()
 
