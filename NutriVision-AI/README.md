@@ -57,6 +57,8 @@ $env:NUTRIVISION_OPEN_VOCAB = "0"
 
 Set the model directory to any folder containing the four extracted release checkpoints if using another location. The explicit `v2` setting enables the CNN and food gate for the demo. The source defaults to detection off. The commands use CPU or available CUDA and disable optional external model downloads. To enable regional suggestions, set `NUTRIVISION_OPEN_VOCAB=1` in the API shell and restart it; the first run needs access to the Hugging Face model or its local cache.
 
+To enable the optional calorie calibration fitted on the original validation split, set `$env:NUTRIVISION_CALORIE_CALIBRATION = "1"` before starting the API. It changes only kcal; the portion mass and all checkpoints remain unchanged. Set it to `"0"` (the default) and restart to restore the original prediction. On the previously evaluated 507-dish Nutrition5k cohort, calorie MAE was 64.99 kcal before calibration and 62.95 kcal after calibration; for 59 dishes with at least 500 measured kcal, MAE was 214.12 and 189.53 kcal respectively. These are historical comparisons, not a fresh external validation or proof of improved accuracy for individual meals.
+
 **Terminal 2 — scanner.** Open a second PowerShell terminal in the `NutriVision-AI` directory:
 
 ```powershell
